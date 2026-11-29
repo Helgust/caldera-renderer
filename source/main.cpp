@@ -28,6 +28,7 @@
 #include "resources/buffer.h"
 #include "resources/image.h"
 #include "scene/sceneLoader.h"
+#include "scene/sceneNodes.h"
 #include "ui/imguiLayer.h"
 
 #include <imgui.h>
@@ -55,6 +56,12 @@ struct ShaderData {
   glm::vec4 lightPos{0.0f, 10.0f, 10.0f, 0.0f};
   uint32_t selected{1};
   uint32_t textureCount{0};  // clamps the per-instance texture index in-shader
+  // Appended after the old fields so shader.slang's ShaderData prefix stays
+  // valid until its Slang mirror is updated (shader-indexing hole).
+  VkDeviceAddress drawData{0};  // DrawData[], one per draw
+  VkDeviceAddress worldTransforms{
+    0};                          // mat4[], one per node, this frame's copy
+  VkDeviceAddress materials{0};  // Material[]
 };
 
 // -----------------------------------------------------------------------
@@ -118,6 +125,18 @@ static void uploadTexture(VulkanContext& ctx,
                                 .maxAnisotropy = 8.0f,
                                 .maxLod = 1.0f};
   vkCheck(vkCreateSampler(ctx.device, &samplerCI, nullptr, &tex.sampler));
+}
+
+// Host-visible buffer the shader reads through its device address.
+static Buffer createShaderBuffer(VulkanContext& ctx, VkDeviceSize size,
+                                 const std::string& name) {
+  if (size == 0)
+    return {};  // Vulkan forbids zero-size buffers; the address stays 0
+  Buffer buf = Buffer::createHostVisible(
+    ctx.allocator, size, VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, ctx.device);
+  setObjectName(ctx.device, (uint64_t)buf.handle, VK_OBJECT_TYPE_BUFFER,
+                name.c_str());
+  return buf;
 }
 
 // -----------------------------------------------------------------------
@@ -212,8 +231,8 @@ int main(int argc, char* argv[]) {
   SceneLoader sceneLoader;
   Scene scene = sceneLoader.load(scenePath);
 
-  const auto& vertices = scene.mesh.vertices;
-  const auto& indices = scene.mesh.indices;
+  const auto& vertices = scene.vertices;
+  const auto& indices = scene.indices;
   VkDeviceSize vBufSize = sizeof(Vertex) * vertices.size();
   VkDeviceSize iBufSize = sizeof(uint32_t) * indices.size();
 
@@ -249,6 +268,28 @@ int main(int argc, char* argv[]) {
     setObjectName(ctx.device, (uint64_t)shaderDataBuffers[i].handle,
                   VK_OBJECT_TYPE_BUFFER, n.c_str());
   }
+
+  // --- Scene buffers (BDA) ---
+  // Draw list and materials never change after load: one buffer each. World
+  // transforms change when a node is edited, and the GPU may still read the
+  // previous frame's copy, so they get one buffer per frame in flight.
+  const std::vector<DrawData> drawData = buildDrawData(scene);
+  Buffer drawDataBuffer =
+    createShaderBuffer(ctx, sizeof(DrawData) * drawData.size(), "drawData");
+  if (!drawData.empty())
+    drawDataBuffer.upload(drawData.data(), sizeof(DrawData) * drawData.size());
+
+  const VkDeviceSize materialsSize = sizeof(Material) * scene.materials.size();
+  Buffer materialsBuffer = createShaderBuffer(ctx, materialsSize, "materials");
+  if (materialsSize > 0)
+    materialsBuffer.upload(scene.materials.data(), materialsSize);
+
+  const VkDeviceSize worldSize =
+    sizeof(glm::mat4) * scene.worldTransforms.size();
+  std::array<Buffer, kFramesInFlight> worldTransformBuffers;
+  for (size_t i = 0; i < worldTransformBuffers.size(); ++i)
+    worldTransformBuffers[i] = createShaderBuffer(
+      ctx, worldSize, "worldTransforms[" + std::to_string(i) + "]");
 
   // The shader samples one texture per instance and the descriptor pool sizes
   // from this count; an empty scene would build a descriptorCount = 0 pool
@@ -371,8 +412,11 @@ int main(int argc, char* argv[]) {
   // --- State ---
   ShaderData shaderData{};
   shaderData.textureCount = static_cast<uint32_t>(textures.size());
+  shaderData.drawData = drawDataBuffer.deviceAddress;
+  shaderData.materials = materialsBuffer.deviceAddress;
   glm::vec3 camPos{0.0f, 0.0f, -6.0f};
-  glm::vec3 objectRotations[3]{};
+  // Mouse drag rotates this node's local transform; picked in the Scene window.
+  int32_t selectedNode = scene.nodeNames.empty() ? -1 : 0;
   uint32_t frameInFlightIndex{0};
   uint32_t swapchainImageIndex{0};
   bool updateSwapchain{false};
@@ -416,22 +460,15 @@ int main(int argc, char* argv[]) {
                                     event.type == SDL_EVENT_MOUSE_BUTTON_DOWN))
         continue;  // ImGui is using the cursor; don't move the camera
       if (event.type == SDL_EVENT_MOUSE_MOTION &&
-          (event.motion.state & SDL_BUTTON_LMASK)) {
-        objectRotations[shaderData.selected].x -=
-          (float)event.motion.yrel * kRotateSensitivity;
-        objectRotations[shaderData.selected].y +=
-          (float)event.motion.xrel * kRotateSensitivity;
+          (event.motion.state & SDL_BUTTON_LMASK) && selectedNode >= 0) {
+        const glm::vec3 delta{-(float)event.motion.yrel * kRotateSensitivity,
+                              (float)event.motion.xrel * kRotateSensitivity,
+                              0.0f};
+        scene.localTransforms[selectedNode] *= glm::mat4_cast(glm::quat(delta));
+        markAsChanged(scene, selectedNode);
       }
       if (event.type == SDL_EVENT_MOUSE_WHEEL)
         camPos.z += (float)event.wheel.y * kZoomStep;
-      if (event.type == SDL_EVENT_KEY_DOWN) {
-        if (event.key.key == SDLK_PLUS || event.key.key == SDLK_KP_PLUS)
-          shaderData.selected =
-            (shaderData.selected < 2) ? shaderData.selected + 1 : 0;
-        if (event.key.key == SDLK_MINUS || event.key.key == SDLK_KP_MINUS)
-          shaderData.selected =
-            (shaderData.selected > 0) ? shaderData.selected - 1 : 2;
-      }
       if (event.type == SDL_EVENT_WINDOW_RESIZED)
         updateSwapchain = true;
     }
@@ -475,11 +512,14 @@ int main(int argc, char* argv[]) {
       (float)swapchain.extent.width / (float)swapchain.extent.height, 0.1f,
       32.0f);
     shaderData.view = glm::translate(glm::mat4(1.0f), camPos);
-    for (int i = 0; i < 3; i++) {
-      auto instancePos = glm::vec3((float)(i - 1) * 3.0f, 0.0f, 0.0f);
-      shaderData.model[i] = glm::translate(glm::mat4(1.0f), instancePos) *
-                            glm::mat4_cast(glm::quat(objectRotations[i]));
-    }
+    // Every frame, not only on change: the other frame-in-flight copy must
+    // catch up with an edit too.
+    recalculateWorldTransforms(scene);
+    if (worldSize > 0)
+      worldTransformBuffers[frameInFlightIndex].upload(
+        scene.worldTransforms.data(), worldSize);
+    shaderData.worldTransforms =
+      worldTransformBuffers[frameInFlightIndex].deviceAddress;
     shaderDataBuffers[frameInFlightIndex].upload(&shaderData,
                                                  sizeof(ShaderData));
 
@@ -488,11 +528,29 @@ int main(int argc, char* argv[]) {
     ImGui::Begin("Caldera");
     ImGui::Text("%.1f FPS (%.2f ms)", ImGui::GetIO().Framerate,
                 1000.0f / ImGui::GetIO().Framerate);
-    int selected = static_cast<int>(shaderData.selected);
-    if (ImGui::SliderInt("Selected mesh", &selected, 0, 2))
-      shaderData.selected = static_cast<uint32_t>(selected);
     ImGui::SliderFloat("Camera Z", &camPos.z, -16.0f, -1.0f);
     ImGui::DragFloat3("Light pos", &shaderData.lightPos.x, 0.1f);
+    ImGui::End();
+
+    // shortcut: flat list; switch to a tree over firstChild/nextSibling when
+    // scenes get deep enough that the flat list is hard to navigate.
+    ImGui::Begin("Scene");
+    ImGui::Text(
+      "%zu nodes, %zu meshes, %zu primitives, %zu materials, %zu draws",
+      scene.nodeNames.size(), scene.meshes.size(), scene.primitives.size(),
+      scene.materials.size(), drawData.size());
+    ImGui::Separator();
+    for (int32_t i = 0; i < static_cast<int32_t>(scene.nodeNames.size()); ++i) {
+      const glm::vec3 pos{scene.worldTransforms[i][3]};
+      char label[256];
+      snprintf(label, sizeof(label), "%d  %s  mesh %d  (%.2f, %.2f, %.2f)", i,
+               scene.nodeNames[i].c_str(), scene.meshIndex[i], pos.x, pos.y,
+               pos.z);
+      ImGui::PushID(i);
+      if (ImGui::Selectable(label, selectedNode == i))
+        selectedNode = i;
+      ImGui::PopID();
+    }
     ImGui::End();
 
     ImGui::Begin("Profiler");
@@ -564,7 +622,12 @@ int main(int argc, char* argv[]) {
           cb, pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0,
           sizeof(VkDeviceAddress),
           &shaderDataBuffers[frameInFlightIndex].deviceAddress);
-        vkCmdDrawIndexed(cb, static_cast<uint32_t>(indices.size()), 3, 0, 0, 0);
+        // TODO(core): draw loop. For each i in drawData (same order as the
+        // drawData buffer): one vkCmdDrawIndexed with instanceCount 1 and
+        // firstInstance = i, so SV_VulkanInstanceID finds drawData[i] in the
+        // shader. indexCount/firstIndex/vertexOffset come from the
+        // PrimitiveData that drawData[i] was built from (scene.meshIndex,
+        // scene.meshes, scene.primitives). Until then nothing is drawn.
       });
 
     fg.addPass("imgui",
@@ -622,6 +685,10 @@ int main(int argc, char* argv[]) {
 
   for (auto& buf : shaderDataBuffers)
     buf.destroy(ctx.allocator);
+  for (auto& buf : worldTransformBuffers)
+    buf.destroy(ctx.allocator);
+  drawDataBuffer.destroy(ctx.allocator);
+  materialsBuffer.destroy(ctx.allocator);
   geometryBuffer.destroy(ctx.allocator);
   for (auto& tex : textures)
     tex.destroy(ctx.device, ctx.allocator);

@@ -26,6 +26,16 @@ struct VSOutput {
     uint32_t TexIndex;  // instance index clamped to the available texture count
 };
 
+// TODO(core): shader indexing (CLR-50).
+// In: ShaderData gains, after textureCount, three device addresses written
+//     by main.cpp: drawData (DrawData[]), worldTransforms (float4x4[], one per
+//     node) and materials (Material[]). Mirror them, DrawData and Material
+//     here with layouts proven equal to the C++ side.
+// Out: a vertex of draw i (SV_VulkanInstanceID == i) is transformed by
+//     worldTransforms[drawData[i].matrixIndex] instead of model[instanceIndex];
+//     the fragment samples textures[materials[drawData[i].materialIndex]
+//     .baseColorTexture]. model[3], selected and the TexIndex clamp then go
+//     away on both sides (the C++ ShaderData keeps them only for this prefix).
 [shader("vertex")]
 VSOutput main(VSInput input, uniform ShaderData *shaderData, uint instanceIndex : SV_VulkanInstanceID) {
     VSOutput output;

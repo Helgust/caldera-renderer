@@ -44,20 +44,68 @@ struct hash<caldera::Vertex> {
 
 namespace caldera {
 
-struct Mesh {
-  std::vector<Vertex> vertices;
-  std::vector<uint32_t> indices;
-};
-
 struct ImageData {
   int width{0};
   int height{0};
   std::vector<unsigned char> pixels;
 };
 
+// Groups the primitives a node references; they sit contiguously in
+// Scene::primitives. Indexed by glTF mesh index.
+struct Mesh {
+  uint32_t firstPrimitive{0};
+  uint32_t primitiveCount{0};
+};
+
+// TODO(core): CPU/GPU layout of PrimitiveData (CLR-50 "Open"). Only the
+// ticket's fields are declared here so the loader can fill them. Yours:
+// padding, a static_assert on sizeof/offsetof, and the Slang mirror, proven
+// equal (reflection or a probe shader).
+// Contract: firstIndex/indexCount select the range in Scene::indices;
+// vertexOffset is added to each index to reach Scene::vertices;
+// materialIndex < Scene::materials.size().
+struct PrimitiveData {
+  uint32_t firstIndex;
+  uint32_t indexCount;
+  int32_t vertexOffset;
+  uint32_t materialIndex;
+};
+
+// Uploaded as-is to the materials buffer; the Slang mirror is part of the
+// shader-indexing hole in shader.slang.
+struct Material {
+  uint32_t baseColorTexture;  // slot in the bindless textures[] array
+};
+
+// Node links as indices into the per-node arrays, -1 for none. lastSibling is
+// kept on the first child only, so appending a sibling is O(1).
+struct Hierarchy {
+  int parent;
+  int firstChild;
+  int nextSibling;
+  int lastSibling;
+  int level;
+};
+
 struct Scene {
-  Mesh mesh;
+  std::vector<Vertex> vertices;
+  std::vector<uint32_t> indices;
   std::vector<ImageData> images;
+  std::vector<Material> materials;
+  std::vector<PrimitiveData> primitives;
+  std::vector<Mesh> meshes;
+
+  // Per node, all the same length: addNode() grows every one of them, and a
+  // node's id is the index it returned.
+  std::vector<Hierarchy> hierarchy;
+  std::vector<glm::mat4> localTransforms;
+  std::vector<glm::mat4> worldTransforms;
+  std::vector<int32_t> meshIndex;  // into meshes, -1 if the node has no mesh
+  std::vector<std::string> nodeNames;
+
+  // Dirty nodes per hierarchy level, filled by markAsChanged() and drained
+  // by recalculateWorldTransforms().
+  std::vector<std::vector<int>> needUpdateNodes;
 };
 
 class SceneLoader {
