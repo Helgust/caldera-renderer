@@ -57,10 +57,9 @@ struct Mesh {
   uint32_t primitiveCount{0};
 };
 
-// TODO(core): CPU/GPU layout of PrimitiveData (CLR-50 "Open"). Only the
-// ticket's fields are declared here so the loader can fill them. Yours:
-// padding, a static_assert on sizeof/offsetof, and the Slang mirror, proven
-// equal (reflection or a probe shader).
+// CPU-only in CLR-50: the direct draw loop reads it to fill vkCmdDrawIndexed.
+// It needs a GPU layout and a Slang mirror only once indirect draws build
+// commands on the GPU (CLR-17).
 // Contract: firstIndex/indexCount select the range in Scene::indices;
 // vertexOffset is added to each index to reach Scene::vertices;
 // materialIndex < Scene::materials.size().

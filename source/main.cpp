@@ -362,6 +362,21 @@ int main(int argc, char* argv[]) {
     ctx.device, slang.session.get(), std::string(SHADER_PATH) + "shader.slang",
     "triangle");
 
+  const ReflectedLayout drawDataLayout =
+    reflectPointee(shaderModule.slangModule, "ShaderData", "drawData");
+  logInfo("slang DrawData: size %zu, stride %zu, align %zu",
+          drawDataLayout.size, drawDataLayout.stride, drawDataLayout.alignment);
+  for (const ReflectedField& field : drawDataLayout.fields) {
+    logInfo("  %s @ %zu", field.name.c_str(), field.offset);
+  }
+
+  bool isReflectedDrawDataLayoutCorrect =
+    (drawDataLayout.size == sizeof(DrawData)) &&
+    (drawDataLayout.alignment == alignof(DrawData));
+  CALDERA_ASSERT_MSG(
+    isReflectedDrawDataLayoutCorrect,
+    "Reflected Draw data layout is wrong slang %zu vs C++ %zu");
+
   VkPushConstantRange pushConstant{.stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
                                    .size = sizeof(VkDeviceAddress)};
   VkPipelineLayoutCreateInfo layoutCI{

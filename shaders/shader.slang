@@ -1,3 +1,4 @@
+
 struct VSInput {
     float3 Pos;
     float3 Normal;
@@ -7,6 +8,15 @@ struct VSInput {
 
 Sampler2D textures[];
 
+struct DrawData{
+    uint32_t matrixIndex;
+    uint32_t materialIndex;
+};
+
+struct Material {
+  uint32_t baseColorTexture;
+};
+
 struct ShaderData {
     float4x4 projection;
     float4x4 view;
@@ -14,6 +24,9 @@ struct ShaderData {
     float4 lightPos;
     uint32_t selected;
     uint32_t textureCount;
+    DrawData* drawData;
+    float4x4* worldTransforms;
+    Material* materials;
 };
 
 struct VSOutput {

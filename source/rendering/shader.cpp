@@ -54,7 +54,35 @@ ShaderModule ShaderModule::loadSlang(VkDevice device, slang::ISession* session,
     .pCode = static_cast<const uint32_t*>(spirv->getBufferPointer())};
 
   vkCheck(vkCreateShaderModule(device, &shaderCI, nullptr, &sm.handle));
+  sm.slangModule = slangModule;
   return sm;
+}
+
+ReflectedLayout reflectPointee(slang::IModule* module, const char* struct_name,
+                               const char* field_name) {
+  slang::ProgramLayout* program = module->getLayout(0);
+  CALDERA_ASSERT_MSG(program, "slang: no layout for target 0");
+  slang::TypeReflection* type = program->findTypeByName(struct_name);
+  CALDERA_ASSERT_MSG(type, "slang: type '%s' not found", struct_name);
+  slang::TypeLayoutReflection* structLayout = program->getTypeLayout(type);
+  const SlangInt fieldIndex = structLayout->findFieldIndexByName(field_name);
+  CALDERA_ASSERT_MSG(fieldIndex >= 0, "slang: '%s' has no field '%s'",
+                     struct_name, field_name);
+  slang::TypeLayoutReflection* pointee =
+    structLayout->getFieldByIndex(unsigned(fieldIndex))
+      ->getTypeLayout()
+      ->getElementTypeLayout();
+  CALDERA_ASSERT_MSG(pointee, "slang: '%s::%s' is not a pointer", struct_name,
+                     field_name);
+
+  ReflectedLayout out{.size = pointee->getSize(),
+                      .stride = pointee->getStride(),
+                      .alignment = size_t(pointee->getAlignment())};
+  for (unsigned i = 0; i < pointee->getFieldCount(); ++i) {
+    slang::VariableLayoutReflection* field = pointee->getFieldByIndex(i);
+    out.fields.push_back({field->getName(), field->getOffset()});
+  }
+  return out;
 }
 
 void ShaderModule::destroy(VkDevice device) {
