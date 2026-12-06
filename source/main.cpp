@@ -11,9 +11,14 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "core/commandManager.h"
 #include "core/debugUtils.h"
@@ -143,7 +148,10 @@ static Buffer createShaderBuffer(VulkanContext& ctx, VkDeviceSize size,
 // main
 // -----------------------------------------------------------------------
 static void printUsage(const char* exe) {
-  SDL_Log("Usage: %s [--device <index>] [--scene <gltf-path>]", exe);
+  SDL_Log(
+    "Usage: %s [--device <index>] [--scene <gltf-path>] [--bench <frames>] "
+    "[--size <WxH>]",
+    exe);
 }
 
 int main(int argc, char* argv[]) {
@@ -160,6 +168,8 @@ int main(int argc, char* argv[]) {
   sdlCheck(SDL_Vulkan_LoadLibrary(NULL));
 
   uint32_t deviceIndex = VulkanContext::kAutoSelectDevice;
+  int32_t winW{1280}, winH{720};
+  uint32_t benchFrames{0};  // 0 = interactive; N = measure N frames, log, quit
   std::string scenePath =
     std::string(ASSET_PATH) + "scenes/DamagedHelmet/glTF/DamagedHelmet.gltf";
 
@@ -177,6 +187,15 @@ int main(int argc, char* argv[]) {
     std::string_view arg{argv[i]};
     if ((arg == "--device" || arg == "-d") && i + 1 < argc) {
       deviceIndex = static_cast<uint32_t>(std::stoi(argv[++i]));
+    } else if (arg == "--size" && i + 1 < argc) {
+      if (std::sscanf(argv[++i], "%dx%d", &winW, &winH) != 2 || winW <= 0 ||
+          winH <= 0) {
+        SDL_Log("Bad --size, expected WxH");
+        printUsage(argv[0]);
+        return 1;
+      }
+    } else if (arg == "--bench" && i + 1 < argc) {
+      benchFrames = static_cast<uint32_t>(std::stoi(argv[++i]));
     } else if ((arg == "--scene" || arg == "-s") && i + 1 < argc) {
       scenePath = argv[++i];
     } else {
@@ -190,13 +209,13 @@ int main(int argc, char* argv[]) {
   ctx.init(deviceIndex);
 
   SDL_Window* window = SDL_CreateWindow(
-    "Caldera Renderer", 1280, 720, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
+    "Caldera Renderer", winW, winH, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
   CALDERA_ASSERT_MSG(window, "SDL_CreateWindow failed: %s", SDL_GetError());
 
   VkSurfaceKHR surface{VK_NULL_HANDLE};
   sdlCheck(SDL_Vulkan_CreateSurface(window, ctx.instance, nullptr, &surface));
 
-  glm::ivec2 windowSize{1280, 720};
+  glm::ivec2 windowSize{winW, winH};
 
   Swapchain swapchain;
   swapchain.init(ctx, surface, windowSize);
@@ -454,6 +473,14 @@ int main(int argc, char* argv[]) {
     }
   };
 
+  // --bench: kBenchWarmup frames are discarded, then benchFrames are averaged.
+  // CPU time = update + UI build + record + submit, excluding the fence/acquire
+  // wait and present (those absorb vsync). Camera and scene stay at defaults.
+  constexpr uint32_t kBenchWarmup{300};
+  uint32_t benchFrame{0};
+  double benchCpuSum{0.0}, benchCpuMax{0.0};
+  std::vector<std::pair<std::string, double>> benchGpuSum;
+
   // --- Render loop ---
   while (!quit) {
 
@@ -520,6 +547,8 @@ int main(int argc, char* argv[]) {
       }
       break;
     }
+
+    const auto cpuStart = std::chrono::steady_clock::now();
 
     // Update transforms
     shaderData.projection = glm::perspective(
@@ -675,6 +704,36 @@ int main(int argc, char* argv[]) {
                           sync.frameFences[frameInFlightIndex]));
     gpuTimer.endFrame();
     frameInFlightIndex = (frameInFlightIndex + 1) % kFramesInFlight;
+
+    if (benchFrames > 0) {
+      if (benchFrame >= kBenchWarmup) {
+        const double cpuMs = std::chrono::duration<double, std::milli>(
+                               std::chrono::steady_clock::now() - cpuStart)
+                               .count();
+        benchCpuSum += cpuMs;
+        benchCpuMax = std::max(benchCpuMax, cpuMs);
+        const auto& gpu = gpuTimer.getLastResults();
+        if (benchGpuSum.size() != gpu.size()) {
+          benchGpuSum.clear();
+          for (const auto& r : gpu)
+            benchGpuSum.emplace_back(r.name, 0.0);
+        }
+        for (size_t k = 0; k < gpu.size(); ++k)
+          benchGpuSum[k].second += gpu[k].ms;
+      }
+      if (++benchFrame >= kBenchWarmup + benchFrames) {
+        const double n = benchFrames;
+        logInfo(
+          "BENCH scene=%s extent=%ux%u draws=%zu nodes=%zu frames=%u "
+          "cpu_avg=%.3f ms cpu_max=%.3f ms",
+          scenePath.c_str(), swapchain.extent.width, swapchain.extent.height,
+          drawData.size(), scene.worldTransforms.size(), benchFrames,
+          benchCpuSum / n, benchCpuMax);
+        for (const auto& [name, sum] : benchGpuSum)
+          logInfo("BENCH gpu[%s]=%.3f ms", name.c_str(), sum / n);
+        quit = true;
+      }
+    }
 
     // Present
     VkPresentInfoKHR presentInfo{
