@@ -32,19 +32,9 @@ struct VSOutput {
     float2 UV;
     float3 LightVec;
     float3 ViewVec;
-    uint32_t TexIndex;  // instance index clamped to the available texture count
+    uint32_t TexIndex;
 };
 
-// TODO(core): shader indexing (CLR-50).
-// In: ShaderData gains, after textureCount, three device addresses written
-//     by main.cpp: drawData (DrawData[]), worldTransforms (float4x4[], one per
-//     node) and materials (Material[]). Mirror them, DrawData and Material
-//     here with layouts proven equal to the C++ side.
-// Out: a vertex of draw i (SV_VulkanInstanceID == i) is transformed by
-//     worldTransforms[drawData[i].matrixIndex] instead of model[instanceIndex];
-//     the fragment samples textures[materials[drawData[i].materialIndex]
-//     .baseColorTexture]. model[3], selected and the TexIndex clamp then go
-//     away on both sides (the C++ ShaderData keeps them only for this prefix).
 [shader("vertex")]
 VSOutput main(VSInput input, uniform ShaderData *shaderData, uint instanceIndex : SV_VulkanInstanceID) {
     VSOutput output;
@@ -53,8 +43,6 @@ VSOutput main(VSInput input, uniform ShaderData *shaderData, uint instanceIndex 
     output.Normal = mul((float3x3)mul(shaderData->view, modelMat), input.Normal);
     output.UV = input.UV;
     output.Pos = mul(shaderData->projection, mul(shaderData->view, mul(modelMat, float4(input.Pos.xyz, 1.0))));
-    // Clamp the texture lookup: fewer images than instances would otherwise
-    // read past the descriptor array. max(count,1) guards the uint underflow.
     uint32_t materialId = shaderData->drawData[instanceIndex].materialIndex;
     output.TexIndex = shaderData->materials[materialId].baseColorTexture;
     // Calculate view vectors required for lighting. fragPos is view-space,
