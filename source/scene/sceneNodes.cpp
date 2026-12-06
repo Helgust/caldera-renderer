@@ -1,5 +1,7 @@
 #include "scene/sceneNodes.h"
 #include <cinttypes>
+#include <cstdint>
+#include <vector>
 #include "core/assert.h"
 #include "sceneLoader.h"
 
@@ -40,7 +42,7 @@ int32_t addNode(Scene& scene, int32_t parent, int32_t level) {
   scene.hierarchy.push_back(newNode);
   scene.localTransforms.push_back(glm::mat4(1.0f));
   scene.worldTransforms.push_back(glm::mat4(1.0f));
-  scene.meshIndex.push_back(-1);
+  scene.meshIndexList.push_back(-1);
   return newNodeID;
 }
 
@@ -59,6 +61,8 @@ void reserveCapactiy(Scene& scene) {
 // for the next recalculateWorldTransforms().
 void markAsChanged(Scene& scene, int32_t node) {
   int currLevel = scene.hierarchy[node].level;
+  if (scene.hierarchy.size() == 0)
+    return;
   scene.needUpdateNodes[currLevel].push_back(node);
   int firstChildId = scene.hierarchy[node].firstChild;
   if (firstChildId > 0) {
@@ -92,13 +96,34 @@ void recalculateWorldTransforms(Scene& scene) {
   }
 }
 
-// TODO(core): one DrawData per (node with a mesh) x (primitive of that mesh).
-// Called once after load; main.cpp uploads the result to the drawData buffer
-// in this exact order, and the draw loop's firstInstance must be the index
-// into it. materialIndex defaults to the primitive's material.
-// Stub: an empty list, so nothing is drawn.
-std::vector<DrawData> buildDrawData(const Scene& scene) {
-  return {};
+// One entry per draw = (node with a mesh) x (primitive of that mesh), built
+// once after load. Both arrays have the same length and are indexed by the
+// draw index i:
+//   drawData[i]      -> uploaded to the GPU; the shader reads it through
+//                       firstInstance == i (matrix index + material index).
+//   primitiveIndexList[i] -> CPU only; index into scene.primitives, which the
+//                       draw loop reads for indexCount/firstIndex/vertexOffset.
+// Order: node id ascending, then the mesh's primitives in order. Nodes
+// without a mesh produce no draws. materialIndex defaults to the primitive's
+// material.
+DrawList buildDrawList(const Scene& scene) {
+  DrawList result;
+  for (size_t i = 0; i < scene.worldTransforms.size(); i++) {
+    int32_t meshId = scene.meshIndexList[i];
+    if (meshId < 0)
+      continue;
+    uint32_t primitiveId = scene.meshes[meshId].firstPrimitive;
+    uint32_t primCount = scene.meshes[meshId].primitiveCount;
+
+    for (uint32_t j = 0; j < primCount; j++) {
+      DrawData newData;
+      newData.matrixIndex = i;
+      newData.materialIndex = scene.primitives[primitiveId + j].materialIndex;
+      result.primitiveIndexList.push_back(primitiveId + j);
+      result.drawData.push_back(newData);
+    }
+  }
+  return result;
 }
 
 }  // namespace caldera

@@ -99,7 +99,8 @@ struct Scene {
   std::vector<Hierarchy> hierarchy;
   std::vector<glm::mat4> localTransforms;
   std::vector<glm::mat4> worldTransforms;
-  std::vector<int32_t> meshIndex;  // into meshes, -1 if the node has no mesh
+  std::vector<int32_t>
+    meshIndexList;  // into meshes, -1 if the node has no mesh
   std::vector<std::string> nodeNames;
 
   // Dirty nodes per hierarchy level, filled by markAsChanged() and drained

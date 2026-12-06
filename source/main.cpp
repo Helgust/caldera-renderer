@@ -1,3 +1,4 @@
+#include <cstdint>
 #define VOLK_IMPLEMENTATION
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
@@ -57,12 +58,7 @@ constexpr float kZoomStep{0.5f};             // camera Z units per wheel tick
 struct ShaderData {
   glm::mat4 projection;
   glm::mat4 view;
-  glm::mat4 model[3];
   glm::vec4 lightPos{0.0f, 10.0f, 10.0f, 0.0f};
-  uint32_t selected{1};
-  uint32_t textureCount{0};  // clamps the per-instance texture index in-shader
-  // Appended after the old fields so shader.slang's ShaderData prefix stays
-  // valid until its Slang mirror is updated (shader-indexing hole).
   VkDeviceAddress drawData{0};  // DrawData[], one per draw
   VkDeviceAddress worldTransforms{
     0};                          // mat4[], one per node, this frame's copy
@@ -292,7 +288,8 @@ int main(int argc, char* argv[]) {
   // Draw list and materials never change after load: one buffer each. World
   // transforms change when a node is edited, and the GPU may still read the
   // previous frame's copy, so they get one buffer per frame in flight.
-  const std::vector<DrawData> drawData = buildDrawData(scene);
+  const DrawList drawList = buildDrawList(scene);
+  const std::vector<DrawData>& drawData = drawList.drawData;
   Buffer drawDataBuffer =
     createShaderBuffer(ctx, sizeof(DrawData) * drawData.size(), "drawData");
   if (!drawData.empty())
@@ -445,7 +442,6 @@ int main(int argc, char* argv[]) {
 
   // --- State ---
   ShaderData shaderData{};
-  shaderData.textureCount = static_cast<uint32_t>(textures.size());
   shaderData.drawData = drawDataBuffer.deviceAddress;
   shaderData.materials = materialsBuffer.deviceAddress;
   glm::vec3 camPos{0.0f, 0.0f, -6.0f};
@@ -588,7 +584,7 @@ int main(int argc, char* argv[]) {
       const glm::vec3 pos{scene.worldTransforms[i][3]};
       char label[256];
       snprintf(label, sizeof(label), "%d  %s  mesh %d  (%.2f, %.2f, %.2f)", i,
-               scene.nodeNames[i].c_str(), scene.meshIndex[i], pos.x, pos.y,
+               scene.nodeNames[i].c_str(), scene.meshIndexList[i], pos.x, pos.y,
                pos.z);
       ImGui::PushID(i);
       if (ImGui::Selectable(label, selectedNode == i))
@@ -666,12 +662,12 @@ int main(int argc, char* argv[]) {
           cb, pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0,
           sizeof(VkDeviceAddress),
           &shaderDataBuffers[frameInFlightIndex].deviceAddress);
-        // TODO(core): draw loop. For each i in drawData (same order as the
-        // drawData buffer): one vkCmdDrawIndexed with instanceCount 1 and
-        // firstInstance = i, so SV_VulkanInstanceID finds drawData[i] in the
-        // shader. indexCount/firstIndex/vertexOffset come from the
-        // PrimitiveData that drawData[i] was built from (scene.meshIndex,
-        // scene.meshes, scene.primitives). Until then nothing is drawn.
+        for (int i = 0; i < drawList.drawData.size(); i++) {
+          uint32_t primitiveId = drawList.primitiveIndexList[i];
+          PrimitiveData primData = scene.primitives[primitiveId];
+          vkCmdDrawIndexed(cb, primData.indexCount, 1, primData.firstIndex,
+                           primData.vertexOffset, i);
+        }
       });
 
     fg.addPass("imgui",

@@ -164,7 +164,7 @@ void logHierarchy(const Scene& scene) {
   constexpr size_t kMaxRows = 64;
   logInfo("hierarchy: %zu, local: %zu, world: %zu, meshIndex: %zu, names: %zu",
           scene.hierarchy.size(), scene.localTransforms.size(),
-          scene.worldTransforms.size(), scene.meshIndex.size(),
+          scene.worldTransforms.size(), scene.meshIndexList.size(),
           scene.nodeNames.size());
   logInfo("  id parent first  next  last level  mesh  name");
   const size_t rows = std::min(scene.hierarchy.size(), kMaxRows);
@@ -172,7 +172,7 @@ void logHierarchy(const Scene& scene) {
     const Hierarchy& h = scene.hierarchy[i];
     logInfo("%4zu %6d %5d %5d %5d %5d %5d  %s", i, h.parent, h.firstChild,
             h.nextSibling, h.lastSibling, h.level,
-            i < scene.meshIndex.size() ? scene.meshIndex[i] : -99,
+            i < scene.meshIndexList.size() ? scene.meshIndexList[i] : -99,
             i < scene.nodeNames.size() ? scene.nodeNames[i].c_str() : "?");
   }
   if (scene.hierarchy.size() > rows)
@@ -187,7 +187,7 @@ int32_t addSubtree(const tinygltf::Model& model, int gltf_node, int32_t parent,
   const bool contractHeld =
     id >= 0 && scene.nodeNames.size() == size &&
     scene.hierarchy.size() == size && scene.localTransforms.size() == size &&
-    scene.worldTransforms.size() == size && scene.meshIndex.size() == size;
+    scene.worldTransforms.size() == size && scene.meshIndexList.size() == size;
   if (!contractHeld) {
     logError("addNode(parent %d, level %d) returned id %d", parent, level, id);
     logHierarchy(scene);
@@ -197,7 +197,7 @@ int32_t addSubtree(const tinygltf::Model& model, int gltf_node, int32_t parent,
                      "grow by one and the id must be the old size");
 
   scene.localTransforms[id] = localMatrix(node);
-  scene.meshIndex[id] = node.mesh;
+  scene.meshIndexList[id] = node.mesh;
   scene.nodeNames[id] =
     node.name.empty() ? "node " + std::to_string(gltf_node) : node.name;
 

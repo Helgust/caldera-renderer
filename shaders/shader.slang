@@ -20,10 +20,7 @@ struct Material {
 struct ShaderData {
     float4x4 projection;
     float4x4 view;
-    float4x4 model[3];
     float4 lightPos;
-    uint32_t selected;
-    uint32_t textureCount;
     DrawData* drawData;
     float4x4* worldTransforms;
     Material* materials;
@@ -33,7 +30,6 @@ struct VSOutput {
     float4 Pos : SV_POSITION;
     float3 Normal;
     float2 UV;
-    float3 Factor;
     float3 LightVec;
     float3 ViewVec;
     uint32_t TexIndex;  // instance index clamped to the available texture count
@@ -52,15 +48,15 @@ struct VSOutput {
 [shader("vertex")]
 VSOutput main(VSInput input, uniform ShaderData *shaderData, uint instanceIndex : SV_VulkanInstanceID) {
     VSOutput output;
-    float4x4 modelMat = shaderData->model[instanceIndex];
+    uint32_t matrixId = shaderData->drawData[instanceIndex].matrixIndex;
+    float4x4 modelMat = shaderData->worldTransforms[matrixId];
     output.Normal = mul((float3x3)mul(shaderData->view, modelMat), input.Normal);
     output.UV = input.UV;
     output.Pos = mul(shaderData->projection, mul(shaderData->view, mul(modelMat, float4(input.Pos.xyz, 1.0))));
-    output.Factor = (shaderData->selected == instanceIndex ? 3.0f : 1.0f);
     // Clamp the texture lookup: fewer images than instances would otherwise
     // read past the descriptor array. max(count,1) guards the uint underflow.
-    uint texCount = max(shaderData->textureCount, 1u);
-    output.TexIndex = min(instanceIndex, texCount - 1);
+    uint32_t materialId = shaderData->drawData[instanceIndex].materialIndex;
+    output.TexIndex = shaderData->materials[materialId].baseColorTexture;
     // Calculate view vectors required for lighting. fragPos is view-space,
     // so the light must be brought into view space too; subtracting a
     // world-space light made the light ride along with the camera.
@@ -81,7 +77,7 @@ float4 main(VSOutput input) {
     float3 diffuse = max(dot(N, L), 0.0025);
     float3 specular = pow(max(dot(R, V), 0.0), 16.0) * 0.75;
     // Sample from texture
-    float3 color = textures[NonUniformResourceIndex(input.TexIndex)].Sample(input.UV).rgb * input.Factor;
+    float3 color = textures[NonUniformResourceIndex(input.TexIndex)].Sample(input.UV).rgb;
     float4 result = float4(diffuse * color.rgb + specular, 1.0);
 
     return pow(result, 1.0/2.2);
