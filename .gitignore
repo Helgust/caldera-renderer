@@ -1,5 +1,6 @@
 # build
 /[Bb]uild/
+/build-*/
 /[Bb]in/
 /debug/
 /release/
