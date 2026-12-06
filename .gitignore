@@ -44,3 +44,7 @@ combined_codebase.md
 deps/src
 deps/archives
 deps/.bootstrap.json
+
+# runtime output
+caldera.log
+imgui.ini
