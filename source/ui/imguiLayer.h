@@ -24,6 +24,7 @@ class ImGuiLayer {
   // mouse/keyboard so the caller can skip its own camera/input handling.
   bool processEvent(const SDL_Event& e);
   bool wantCaptureMouse() const;
+  bool wantCaptureKeyboard() const;
 
   // Start a new UI frame. Build your widgets between this and draw().
   void beginFrame();

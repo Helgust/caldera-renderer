@@ -66,6 +66,10 @@ bool ImGuiLayer::wantCaptureMouse() const {
   return initialized_ && ImGui::GetIO().WantCaptureMouse;
 }
 
+bool ImGuiLayer::wantCaptureKeyboard() const {
+  return initialized_ && ImGui::GetIO().WantCaptureKeyboard;
+}
+
 void ImGuiLayer::beginFrame() {
   ImGui_ImplVulkan_NewFrame();
   ImGui_ImplSDL3_NewFrame();
