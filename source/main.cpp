@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <string>
@@ -28,11 +29,13 @@
 #include "core/swapchain.h"
 #include "core/syncObjects.h"
 #include "core/vulkanContext.h"
+#include "input/input.h"
 #include "rendering/framegraph.h"
 #include "rendering/pipeline.h"
 #include "rendering/shader.h"
 #include "resources/buffer.h"
 #include "resources/image.h"
+#include "scene/camera.h"
 #include "scene/sceneLoader.h"
 #include "scene/sceneNodes.h"
 #include "ui/imguiLayer.h"
@@ -50,7 +53,7 @@ constexpr uint32_t kFramesInFlight{2};
 // so they scale by a constant sensitivity — not by delta-time, which would
 // make the response depend on FPS.
 constexpr float kRotateSensitivity{0.005f};  // radians per pixel
-constexpr float kZoomStep{0.5f};             // camera Z units per wheel tick
+constexpr float kSpeedStep{1.25f};           // move speed factor per wheel tick
 
 // -----------------------------------------------------------------------
 // Per-frame shader data (passed via BDA push constant)
@@ -146,7 +149,7 @@ static Buffer createShaderBuffer(VulkanContext& ctx, VkDeviceSize size,
 static void printUsage(const char* exe) {
   SDL_Log(
     "Usage: %s [--device <index>] [--scene <gltf-path>] [--bench <frames>] "
-    "[--size <WxH>]",
+    "[--size <WxH>] [--camera <pose-file>]",
     exe);
 }
 
@@ -168,6 +171,8 @@ int main(int argc, char* argv[]) {
   uint32_t benchFrames{0};  // 0 = interactive; N = measure N frames, log, quit
   std::string scenePath =
     std::string(ASSET_PATH) + "scenes/DamagedHelmet/glTF/DamagedHelmet.gltf";
+  Camera camera;
+  std::string cameraPath{"camera.txt"};  // Save/Load target in the UI
 
   {
     std::string cmdLine;
@@ -194,6 +199,11 @@ int main(int argc, char* argv[]) {
       benchFrames = static_cast<uint32_t>(std::stoi(argv[++i]));
     } else if ((arg == "--scene" || arg == "-s") && i + 1 < argc) {
       scenePath = argv[++i];
+    } else if (arg == "--camera" && i + 1 < argc) {
+      cameraPath = argv[++i];
+      // A bench from the wrong pose measures the wrong thing: fail loudly.
+      if (!loadCameraPose(camera, cameraPath))
+        return 1;
     } else {
       SDL_Log("Unknown argument: %s", argv[i]);
       printUsage(argv[0]);
@@ -444,7 +454,8 @@ int main(int argc, char* argv[]) {
   ShaderData shaderData{};
   shaderData.drawData = drawDataBuffer.deviceAddress;
   shaderData.materials = materialsBuffer.deviceAddress;
-  glm::vec3 camPos{0.0f, 0.0f, -6.0f};
+  Input input;
+  auto lastFrameTime = std::chrono::steady_clock::now();
   // Mouse drag rotates this node's local transform; picked in the Scene window.
   int32_t selectedNode = scene.nodeNames.empty() ? -1 : 0;
   uint32_t frameInFlightIndex{0};
@@ -471,7 +482,8 @@ int main(int argc, char* argv[]) {
 
   // --bench: kBenchWarmup frames are discarded, then benchFrames are averaged.
   // CPU time = update + UI build + record + submit, excluding the fence/acquire
-  // wait and present (those absorb vsync). Camera and scene stay at defaults.
+  // wait and present (those absorb vsync). The scene stays at defaults; the
+  // camera stays at its default or --camera pose (input is ignored).
   constexpr uint32_t kBenchWarmup{300};
   uint32_t benchFrame{0};
   double benchCpuSum{0.0}, benchCpuMax{0.0};
@@ -493,10 +505,13 @@ int main(int argc, char* argv[]) {
       if (event.type == SDL_EVENT_WINDOW_RESTORED) {
         minimized = false;
       }
-      if (ui.wantCaptureMouse() && (event.type == SDL_EVENT_MOUSE_MOTION ||
-                                    event.type == SDL_EVENT_MOUSE_WHEEL ||
-                                    event.type == SDL_EVENT_MOUSE_BUTTON_DOWN))
+      // Mouse-look keeps the cursor even if it ends up over a UI window.
+      if (ui.wantCaptureMouse() && !input.isLooking() &&
+          (event.type == SDL_EVENT_MOUSE_MOTION ||
+           event.type == SDL_EVENT_MOUSE_WHEEL ||
+           event.type == SDL_EVENT_MOUSE_BUTTON_DOWN))
         continue;  // ImGui is using the cursor; don't move the camera
+      input.processEvent(event);
       if (event.type == SDL_EVENT_MOUSE_MOTION &&
           (event.motion.state & SDL_BUTTON_LMASK) && selectedNode >= 0) {
         const glm::vec3 delta{-(float)event.motion.yrel * kRotateSensitivity,
@@ -505,8 +520,6 @@ int main(int argc, char* argv[]) {
         scene.localTransforms[selectedNode] *= glm::mat4_cast(glm::quat(delta));
         markAsChanged(scene, selectedNode);
       }
-      if (event.type == SDL_EVENT_MOUSE_WHEEL)
-        camPos.z += (float)event.wheel.y * kZoomStep;
       if (event.type == SDL_EVENT_WINDOW_RESIZED)
         updateSwapchain = true;
     }
@@ -546,12 +559,25 @@ int main(int argc, char* argv[]) {
 
     const auto cpuStart = std::chrono::steady_clock::now();
 
+    // Camera
+    const auto frameTime = std::chrono::steady_clock::now();
+    // Clamped so a minimize or a debugger pause doesn't teleport the camera.
+    const float dt = std::min(
+      std::chrono::duration<float>(frameTime - lastFrameTime).count(), 0.1f);
+    lastFrameTime = frameTime;
+    const CameraInput cameraInput =
+      input.consumeCameraInput(ui.wantCaptureKeyboard());
+    if (benchFrames == 0) {
+      camera.moveSpeed *= std::pow(kSpeedStep, cameraInput.wheel);
+      updateCamera(camera, cameraInput, dt);
+    }
+
     // Update transforms
     shaderData.projection = glm::perspective(
-      glm::radians(45.0f),
-      (float)swapchain.extent.width / (float)swapchain.extent.height, 0.1f,
-      32.0f);
-    shaderData.view = glm::translate(glm::mat4(1.0f), camPos);
+      camera.fovY,
+      (float)swapchain.extent.width / (float)swapchain.extent.height,
+      camera.zNear, camera.zFar);
+    shaderData.view = viewMatrix(camera);
     // Every frame, not only on change: the other frame-in-flight copy must
     // catch up with an edit too.
     recalculateWorldTransforms(scene);
@@ -568,8 +594,29 @@ int main(int argc, char* argv[]) {
     ImGui::Begin("Caldera");
     ImGui::Text("%.1f FPS (%.2f ms)", ImGui::GetIO().Framerate,
                 1000.0f / ImGui::GetIO().Framerate);
-    ImGui::SliderFloat("Camera Z", &camPos.z, -16.0f, -1.0f);
     ImGui::DragFloat3("Light pos", &shaderData.lightPos.x, 0.1f);
+    ImGui::End();
+
+    ImGui::Begin("Camera");
+    ImGui::TextUnformatted("RMB look, WASD move, Shift/Ctrl up/down, Q/E roll");
+    ImGui::DragFloat3("Position", &camera.position.x, 0.1f);
+    ImGui::SliderAngle("Yaw", &camera.yaw, -180.0f, 180.0f);
+    ImGui::SliderAngle("Pitch", &camera.pitch, -90.0f, 90.0f);
+    ImGui::SliderAngle("Roll", &camera.roll, -180.0f, 180.0f);
+    ImGui::DragFloat("Speed (wheel)", &camera.moveSpeed, 0.1f, 0.01f, 1000.0f);
+    ImGui::SliderAngle("FOV Y", &camera.fovY, 10.0f, 120.0f);
+    ImGui::DragFloatRange2("Near/Far", &camera.zNear, &camera.zFar, 0.1f,
+                           0.001f, 10000.0f);
+    if (ImGui::Button("Save pose"))
+      saveCameraPose(camera, cameraPath);
+    ImGui::SameLine();
+    if (ImGui::Button("Load pose"))
+      loadCameraPose(camera, cameraPath);
+    ImGui::SameLine();
+    if (ImGui::Button("Reset"))
+      camera = Camera{};
+    ImGui::SameLine();
+    ImGui::TextUnformatted(cameraPath.c_str());
     ImGui::End();
 
     // shortcut: flat list; switch to a tree over firstChild/nextSibling when
