@@ -12,9 +12,9 @@ namespace caldera {
 // old fixed view: looking at the origin from 6 units back, +Y up.
 struct Camera {
   glm::vec3 position{0.0f, 0.0f, 6.0f};
-  float yaw{0.0f};        // radians
-  float pitch{0.0f};      // radians
-  float roll{0.0f};       // radians
+  float yaw{0.0f};        // radians, + turns left (around world +Y)
+  float pitch{0.0f};      // radians, + looks up
+  float roll{0.0f};       // radians, + image turns clockwise on screen
   float fovY{0.785398f};  // radians (45 degrees)
   float zNear{0.1f};
   float zFar{32.0f};
@@ -25,6 +25,7 @@ struct Camera {
 
 void updateCamera(Camera& camera, const CameraInput& input, float dt);
 glm::mat4 viewMatrix(const Camera& camera);
+glm::mat3 makeRotMatrix(const Camera& camera);
 
 // Pose = position, yaw, pitch, roll, fovY, zNear, zFar, as one line of text.
 bool saveCameraPose(const Camera& camera, const std::string& path);

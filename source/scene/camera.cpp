@@ -3,37 +3,38 @@
 #include <cstdio>
 
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include "core/log.h"
 
 namespace caldera {
 
+glm::mat3 makeRotMatrix(const Camera& camera) {
+  const glm::quat rotQuat =
+    glm::angleAxis(camera.yaw, glm::vec3(0.0f, 1.0f, 0.0f)) *
+    glm::angleAxis(camera.pitch, glm::vec3(1.0f, 0.0f, 0.0f)) *
+    glm::angleAxis(camera.roll, glm::vec3(0.0f, 0.0f, 1.0f));
+  return glm::mat3_cast(rotQuat);
+}
+
 void updateCamera(Camera& camera, const CameraInput& input, float dt) {
-  // TODO(core): free-fly update from one frame of input.
-  // - input.look (pixels) changes yaw and pitch, scaled by lookSpeed: mouse
-  //   right turns right, mouse down (+y) looks down.
-  // - input.roll changes roll at rollSpeed * dt.
-  // - Looking straight up or down and pushing further never flips the view
-  //   upside down.
-  // - input.move moves position along the camera's current right/up/forward,
-  //   as viewMatrix sees them, at moveSpeed * dt.
-  // - Zero input leaves the camera exactly as it was (--bench relies on it).
-  (void)camera;
-  (void)input;
-  (void)dt;
+  camera.roll += -input.roll * camera.rollSpeed * dt;
+  camera.pitch += -input.look.y * camera.lookSpeed;
+  if (camera.pitch < -glm::half_pi<float>())
+    camera.pitch = -glm::half_pi<float>();
+  else if (camera.pitch > glm::half_pi<float>())
+    camera.pitch = glm::half_pi<float>();
+  camera.yaw += -input.look.x * camera.lookSpeed;
+
+  camera.position += makeRotMatrix(camera) *
+                     glm::vec3(input.move.x, input.move.y, -input.move.z) *
+                     camera.moveSpeed * dt;
 }
 
 glm::mat4 viewMatrix(const Camera& camera) {
-  // TODO(core): world -> view space, built from position and yaw/pitch/roll.
-  // No glm::lookAt and no glm::eulerAngle*: compose the rotations yourself.
-  // - Yaw turns around world +Y, pitch around the camera's own right, roll
-  //   around its own view axis (the Dagor FlyMode order).
-  // - Must fit main.cpp's glm::perspective: the default Camera has to give
-  //   the same matrix as the placeholder below.
-  // - shader.slang uses (float3x3)(view * model) for normals, so the upper
-  //   3x3 must be a pure rotation.
-  (void)camera;
-  return glm::translate(glm::mat4(1.0f), glm::vec3{0.0f, 0.0f, -6.0f});
+  const glm::mat4 t = glm::translate(glm::mat4(1.0f), -camera.position);
+  const glm::mat4 r = glm::transpose(makeRotMatrix(camera));
+  return r * t;
 }
 
 bool saveCameraPose(const Camera& camera, const std::string& path) {
