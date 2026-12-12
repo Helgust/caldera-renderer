@@ -1,10 +1,9 @@
 #include "scene/camera.h"
 
-#include <cstdio>
-
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include "core/json.h"
 #include "core/log.h"
 
 namespace caldera {
@@ -38,32 +37,31 @@ glm::mat4 viewMatrix(const Camera& camera) {
 }
 
 bool saveCameraPose(const Camera& camera, const std::string& path) {
-  FILE* file = std::fopen(path.c_str(), "w");
-  if (!file) {
-    logError("camera: can't write %s", path.c_str());
-    return false;
-  }
-  const Camera& c = camera;
-  std::fprintf(file, "%.9g %.9g %.9g  %.9g %.9g %.9g  %.9g %.9g %.9g\n",
-               c.position.x, c.position.y, c.position.z, c.yaw, c.pitch, c.roll,
-               c.fovY, c.zNear, c.zFar);
-  std::fclose(file);
-  return true;
+  const Json json = {
+    {"position", camera.position}, {"yaw", camera.yaw},
+    {"pitch", camera.pitch},       {"roll", camera.roll},
+    {"fovY", camera.fovY},         {"zNear", camera.zNear},
+    {"zFar", camera.zFar},
+  };
+  return writeJsonFile(path, json);
 }
 
 bool loadCameraPose(Camera& camera, const std::string& path) {
-  FILE* file = std::fopen(path.c_str(), "r");
-  if (!file) {
-    logError("camera: can't read %s", path.c_str());
+  Json json;
+  if (!readJsonFile(path, json))
     return false;
-  }
   Camera c = camera;
-  const int read = std::fscanf(
-    file, "%f %f %f %f %f %f %f %f %f", &c.position.x, &c.position.y,
-    &c.position.z, &c.yaw, &c.pitch, &c.roll, &c.fovY, &c.zNear, &c.zFar);
-  std::fclose(file);
-  if (read != 9) {
-    logError("camera: %s has %d of 9 numbers", path.c_str(), read);
+  try {
+    // at() throws on a missing key: a partial pose is an error, not defaults.
+    json.at("position").get_to(c.position);
+    json.at("yaw").get_to(c.yaw);
+    json.at("pitch").get_to(c.pitch);
+    json.at("roll").get_to(c.roll);
+    json.at("fovY").get_to(c.fovY);
+    json.at("zNear").get_to(c.zNear);
+    json.at("zFar").get_to(c.zFar);
+  } catch (const Json::exception& e) {
+    logError("camera: %s: %s", path.c_str(), e.what());
     return false;
   }
   camera = c;

@@ -27,7 +27,8 @@ void updateCamera(Camera& camera, const CameraInput& input, float dt);
 glm::mat4 viewMatrix(const Camera& camera);
 glm::mat3 makeRotMatrix(const Camera& camera);
 
-// Pose = position, yaw, pitch, roll, fovY, zNear, zFar, as one line of text.
+// Pose = position, yaw, pitch, roll, fovY, zNear, zFar, as a JSON object
+// keyed by the member names (angles in radians).
 bool saveCameraPose(const Camera& camera, const std::string& path);
 // Leaves the camera untouched and returns false on a missing or bad file.
 bool loadCameraPose(Camera& camera, const std::string& path);

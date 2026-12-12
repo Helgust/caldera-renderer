@@ -158,6 +158,7 @@ validation on after the audit row was written.
 | **Slang → SPIR-V at app start** | GLSL via `glslang` at app start; pre-baked SPIR-V at build time | Slang gives one IR feeding multiple back-ends (SPIR-V today, DXIL/Metal/HLSL later). Build-time SPIR-V is a future optimization, not an architectural choice. |
 | **Stack-scoped `FrameGraph` per frame** | Persistent framegraph rebuilt in-place | Simplest ownership (RAII destroys at end of frame); passes and resource state rebuilt fresh each frame. Cost = `createImage` is unsafe in the loop (per-frame `vmaCreateImage`/destroy), which is why transient-pool + aliasing barriers are blocked on a redesign. |
 | **Single command pool**, per-buffer reset via `RESET_COMMAND_BUFFER_BIT` | One pool per frame-in-flight + whole-pool reset | Simplest correct option while recording is single-threaded. `vkResetCommandPool` would reset *all* in-flight slots at once and the fence only proves the current slot is done. Scales worse but is right for now. |
+| **JSON (nlohmann/json) for every config and settings file**, read/written via `core/json.h` | Ad-hoc text formats per feature; TOML/INI; a faster parser (simdjson, glaze) | One format, hand-editable, diffable in git, and named keys survive adding fields. Configs are tiny and read off the hot path, so parse speed doesn't matter; nlohmann's `get_to`/`value` keep each loader short. tinygltf's bundled `json.hpp` is not used: v3 moved to its own parser. |
 
 ## Known limitations (not bugs today)
 

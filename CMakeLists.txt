@@ -32,6 +32,16 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(tinygltf)
 
 # ----------------------------------
+# nlohmann/json (config and settings files)
+# ----------------------------------
+
+FetchContent_Declare(
+    json
+    URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+)
+FetchContent_MakeAvailable(json)
+
+# ----------------------------------
 # ImGui
 # ----------------------------------
 
@@ -165,6 +175,7 @@ target_link_libraries(${NAME} PRIVATE
     Vulkan::Vulkan
     ktx
     minilog
+    nlohmann_json::nlohmann_json
     imgui_backend
     ${SDL_LIBRARY}
     ${Slang_LIBRARY}

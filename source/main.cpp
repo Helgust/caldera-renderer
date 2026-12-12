@@ -172,7 +172,7 @@ int main(int argc, char* argv[]) {
   std::string scenePath =
     std::string(ASSET_PATH) + "scenes/DamagedHelmet/glTF/DamagedHelmet.gltf";
   Camera camera;
-  std::string cameraPath{"camera.txt"};  // Save/Load target in the UI
+  std::string cameraPath{"camera.json"};  // Save/Load target in the UI
 
   {
     std::string cmdLine;
