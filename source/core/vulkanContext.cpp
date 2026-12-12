@@ -13,7 +13,7 @@ namespace caldera {
 
 static VKAPI_ATTR VkBool32 VKAPI_CALL
 debugCallback(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
-              VkDebugUtilsMessageTypeFlagsEXT,
+              VkDebugUtilsMessageTypeFlagsEXT type,
               const VkDebugUtilsMessengerCallbackDataEXT* data, void*) {
   // Route through the shared sink (debugger Output window + caldera.log, not
   // just the console) at the matching severity. pMessage is passed as an
@@ -26,7 +26,10 @@ debugCallback(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
     logInfo("[VK] %s", data->pMessage);
   // Break on validation ERRORs so the offending call is on top of the stack
   // when a debugger is attached; with none, fall through (already logged).
-  if (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT)
+  // Loader ERRORs (type GENERAL, e.g. stale layer manifests in the registry)
+  // are about the machine, not our API usage: log them, don't break.
+  if ((severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) &&
+      (type & VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT))
     breakIfDebugger();
   return VK_FALSE;
 }
