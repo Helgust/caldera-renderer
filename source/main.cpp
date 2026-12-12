@@ -565,8 +565,10 @@ int main(int argc, char* argv[]) {
     const float dt = std::min(
       std::chrono::duration<float>(frameTime - lastFrameTime).count(), 0.1f);
     lastFrameTime = frameTime;
+    // While RMB-looking, keys fly the camera even if an ImGui window has
+    // keyboard focus (NavEnableKeyboard keeps it until a click on the void).
     const CameraInput cameraInput =
-      input.consumeCameraInput(ui.wantCaptureKeyboard());
+      input.consumeCameraInput(ui.wantCaptureKeyboard() && !input.isLooking());
     if (benchFrames == 0) {
       camera.moveSpeed *= std::pow(kSpeedStep, cameraInput.wheel);
       updateCamera(camera, cameraInput, dt);
