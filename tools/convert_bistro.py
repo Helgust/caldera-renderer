@@ -8,6 +8,7 @@
 import os
 
 import bpy
+from mathutils import Matrix
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "assets", "scenes", "bistro", "Exterior", "exterior.obj")
@@ -39,6 +40,14 @@ def export(name):
 
 meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
 print(f"convert_bistro: {len(meshes)} mesh objects")
+
+# The OBJ is in centimeters; Caldera's unit is 1 m. Baked into the vertices
+# so node transforms keep only the axis rotation.
+to_meters = Matrix.Scale(0.01, 4)
+for mesh in {o.data for o in meshes}:
+    mesh.transform(to_meters)
+for o in meshes:
+    o.location *= 0.01
 export("bistro_flat.gltf")
 
 root = bpy.data.objects.new("bistro_root", None)
