@@ -16,14 +16,15 @@ rendering techniques were rare (TAA: 0). Every milestone therefore carries a low
 free camera, an ImGui toggle per technique, a per-pass ms table from GPU timestamps / Tracy, and a
 README with a frame breakdown.
 
-The table names each milestone's headline items; the full list is the `Milestone` property in Obsidian.
+The table names each milestone's headline items in working order; the full list is the `Milestone`
+property in Obsidian.
 
 | Milestone | Target | Items | Low-level focus |
 |---|---|---|---|
-| **A** | Nov 2026 – Feb 7, 2027 | CLR-49 Camera, CLR-48 Sync audit, CLR-45 Tracy, CLR-50 Multi-mesh scene loading, CLR-14 PBR, CLR-51 HDR + tonemapping | CPU caches and data layout: lay out the CLR-50 scene data for the cache and measure the difference |
-| **B** | Feb 8 – Mar 14 | CLR-11 Topological sort, CLR-13 Transient resources, CLR-16 Shadow mapping | Barrier cost and memory aliasing, measured |
-| **C** | Mar 15 – May 30 | C1: CLR-17 GPU culling + stream compaction. C2: CLR-52 Deferred, CLR-53 Clustered lighting + ms table | GPU profiler: bandwidth- vs ALU-bound, occupancy |
-| **D** | Jun – Aug | CLR-26 Threading: job system + parallel pass recording | Scaling across cores; false sharing reproduced and fixed |
+| **A** | Nov 2026 – Jan 24, 2027 | CLR-50 Multi-mesh scene loading, CLR-49 Camera, CLR-14 PBR, CLR-51 HDR + tonemapping | CPU caches and data layout: lay out the CLR-50 scene data for the cache and measure the difference |
+| **B** | Jan 25 – Mar 14 | CLR-17 GPU culling + stream compaction together with CLR-48 Sync audit, CLR-16 Shadow mapping, CLR-13 Transient resources | Bistro frame before and after culling; barrier cost and memory aliasing, measured |
+| **C** | Mar 15 – May 30 | CLR-11 Topological sort, CLR-52 Deferred, CLR-53 Clustered lighting + ms table | GPU profiler: bandwidth- vs ALU-bound, occupancy |
+| **D** | Jun – Aug | CLR-45 Tracy, CLR-26 Threading: job system + parallel pass recording | Scaling across cores; false sharing reproduced and fixed |
 | **E** | Sep – Oct | CLR-59 Frame optimization pass | The whole frame on CPU and GPU, from X to Y ms |
 | **F** | Nov – Dec, stretch | CLR-55 LBVH + compute shadows, hardware ray query (CLR-28) as the reference; CLR-54 TAA | Radix sort and Morton codes on the GPU |
 
@@ -56,7 +57,8 @@ numbers, a perf write-up (the bottleneck, the tool that found it, the fix, numbe
 after), and a line on what was written by hand vs generated.
 
 **Planning:** once per cycle, 30 minutes on its first evening; switch the *Current milestone* view in
-Obsidian to the new letter. Every other evening starts at the first open ticket in that view.
+Obsidian to the new letter. Every other evening starts at the milestone's first open item in the
+table's order; the view sorts by ticket number.
 
 **Weekly schedule (from Jan 2, 2027):** Caldera has three fixed days; the other days belong to another
 project.
