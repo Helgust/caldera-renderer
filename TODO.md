@@ -57,3 +57,16 @@ after), and a line on what was written by hand vs generated.
 
 **Planning:** once per cycle, 30 minutes on its first evening; switch the *Current milestone* view in
 Obsidian to the new letter. Every other evening starts at the first open ticket in that view.
+
+**Weekly schedule (from Jan 2, 2027):** Caldera has three fixed days; the other days belong to another
+project.
+
+| Day | Work |
+|---|---|
+| Thu | Reading and design; the AI prepares the scaffolding |
+| Fri | The ticket's core code, by hand |
+| Sat | Finish, measure, write down the decisions, commit |
+
+A missed day moves to the next Sunday or is dropped; it does not pile up. In a week when the other
+project has a release or a playtest, only Fri and Sat stay. Each session ends with a "next step" line
+in the ticket. Review the schedule at the end of January.
