@@ -21,7 +21,7 @@ property in Obsidian.
 
 | Milestone | Target | Items | Low-level focus |
 |---|---|---|---|
-| **A** | Nov 2026 – Jan 24, 2027 | CLR-50 Multi-mesh scene loading, CLR-49 Camera, CLR-14 PBR, CLR-51 HDR + tonemapping | CPU caches and data layout: lay out the CLR-50 scene data for the cache and measure the difference |
+| **A** | Nov 2026 – Jan 24, 2027 | CLR-50 Multi-mesh scene loading, CLR-49 Camera, CLR-14 PBR, CLR-51 HDR + tonemapping, CLR-60 macOS support | CPU caches and data layout: lay out the CLR-50 scene data for the cache and measure the difference |
 | **B** | Jan 25 – Mar 14 | CLR-17 GPU culling + stream compaction together with CLR-48 Sync audit, CLR-16 Shadow mapping, CLR-13 Transient resources | Bistro frame before and after culling; barrier cost and memory aliasing, measured |
 | **C** | Mar 15 – May 30 | CLR-11 Topological sort, CLR-52 Deferred, CLR-53 Clustered lighting + ms table | GPU profiler: bandwidth- vs ALU-bound, occupancy |
 | **D** | Jun – Aug | CLR-45 Tracy, CLR-26 Threading: job system + parallel pass recording | Scaling across cores; false sharing reproduced and fixed |
